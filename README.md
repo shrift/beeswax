@@ -8,10 +8,50 @@ files for the Honeyguide recipe app — and for anyone else who needs one.
 
 Every parsed token — ingredient, cookware, timer, section, note, metadata —
 carries exact offsets into the source text. The parser never re-serializes a
-document; edits are surgical span replacements, so file fidelity is guaranteed
-by construction.
+document; the only mutation offered is a surgical span replacement, so
+byte-exact file fidelity is guaranteed by construction.
 
-Status: pre-release. JVM target only for now. Consume via Gradle composite
-build (`includeBuild`); Maven publishing comes later.
+## Usage
+
+```kotlin
+import house.rookery.beeswax.CooklangParser
+import house.rookery.beeswax.QuantityRewrite
+
+val source = file.readBytes().decodeToString()
+val recipe = CooklangParser.parse(source)
+
+recipe.metadataMap()["servings"]            // "8"
+recipe.sections.map { it.name }             // [null, "Yukone", "Dough", …]
+recipe.ingredients.map { it.name }          // occurrence-ordered, spans included
+
+// Surgical edit: replace ONE occurrence's quantity, touch nothing else.
+val milk = recipe.ingredients.first { it.name == "milk" }
+val newSource = QuantityRewrite.rewriteQuantity(source, milk, "350", "ml")
+file.writeBytes(newSource.encodeToByteArray())
+```
+
+The parser is total: it never throws on any input — malformed tokens are
+preserved as plain text, matching the canonical Cooklang test suite.
+
+## Testing
+
+- Unit tests per grammar production (`src/commonTest`)
+- The canonical [cooklang/spec](https://github.com/cooklang/spec) test suite, vendored
+- A curated 14-recipe real-world fixture set (multi-occurrence ingredients,
+  unicode, ranges, text quantities, sections, notes)
+  (the fixtures are the maintainer's own recipes, shared freely — see LICENSE)
+- An oracle run cross-checking every fixture against the `cook` CLI
+  (skipped automatically when `cook` is not installed)
+- A local-only full-collection sweep for the maintainer:
+  `./gradlew jvmTest --rerun --tests "house.rookery.beeswax.FullCorpusSweepTest" "-Pbeeswax.corpusDir=/path/to/recipes"`
+  — skips cleanly when the property is unset, so CI needs no private recipes
+
+Run everything: `./gradlew build`
+
+## Status
+
+Pre-release. JVM target only for now (the code is pure `commonMain`; other
+targets are a build-file flip). Consume via Gradle composite build
+(`includeBuild`); Maven publishing comes later.
 
 License: Apache-2.0.
