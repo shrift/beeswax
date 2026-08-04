@@ -77,21 +77,10 @@ internal object BlockParser {
                     // through to plain step text rather than vanish (total-parser contract).
                     val vis = line.visible
                     val arrow = vis.indexOf(">>")
-                    val colon = vis.indexOf(':', arrow + 2)
-                    val key = if (colon >= 0) vis.substring(arrow + 2, colon).trim() else ""
-                    if (colon >= 0 && key.isNotEmpty()) {
+                    val entry = parseKeyValueLine(vis, line.span, arrow + 2, MetadataOrigin.INLINE)
+                    if (entry != null) {
                         flushBlocks()
-                        val afterColon = vis.substring(colon + 1)
-                        val value = afterColon.trim()
-                        val valueStart = line.span.start + colon + 1 +
-                            (afterColon.length - afterColon.trimStart().length)
-                        inlineMetadata += MetadataEntry(
-                            key = key,
-                            value = value,
-                            span = line.span,
-                            valueSpan = Span(valueStart, valueStart + value.length),
-                            origin = MetadataOrigin.INLINE,
-                        )
+                        inlineMetadata += entry
                     } else {
                         flushNote()
                         pendingStepLines += line

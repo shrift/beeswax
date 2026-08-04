@@ -13,6 +13,32 @@ data class MetadataEntry(
     val origin: MetadataOrigin,
 )
 
+/**
+ * Shared `key: value` split for both metadata sources (FrontMatter.scan's fence body,
+ * BlockParser's `>>` branch): split [visible] on the first colon at-or-after [keyStart],
+ * both sides trimmed. Returns null when there's no colon or the key is empty — callers
+ * treat that as "not metadata" (front matter skips the line; BlockParser falls through
+ * to plain step text). [lineSpan] becomes the entry's [MetadataEntry.span] verbatim, so
+ * callers control exactly what "the whole line" means (e.g. FrontMatter's CRLF quirk:
+ * span reaches the line's raw end, past a trailing '\r' that [visible] itself lacks).
+ */
+internal fun parseKeyValueLine(visible: String, lineSpan: Span, keyStart: Int, origin: MetadataOrigin): MetadataEntry? {
+    val colon = visible.indexOf(':', keyStart)
+    if (colon < 0) return null
+    val key = visible.substring(keyStart, colon).trim()
+    if (key.isEmpty()) return null
+    val afterColon = visible.substring(colon + 1)
+    val value = afterColon.trim()
+    val valueStart = lineSpan.start + colon + 1 + (afterColon.length - afterColon.trimStart().length)
+    return MetadataEntry(
+        key = key,
+        value = value,
+        span = lineSpan,
+        valueSpan = Span(valueStart, valueStart + value.length),
+        origin = origin,
+    )
+}
+
 /** The `{quantity%unit}` group of a token. [span] covers the braces inclusively. */
 data class Amount(
     val span: Span,
@@ -38,7 +64,10 @@ data class Amount(
          * the denominator rule is our symmetric extension. The same padding
          * rule applies to plain decimals ("007", "01.5" are textual, "0" and
          * "0.5" are not), for symmetry with the fraction rule. Values that
-         * overflow Double (e.g. a 400-digit run) are also textual.
+         * overflow Double (e.g. a 400-digit run) are also textual — including
+         * a fraction part that overflows on its own, even though the ratio
+         * itself would otherwise look finite (e.g. 1/9…9 (400 nines) must not
+         * silently divide down to 0.0).
          */
         fun parseNumeric(text: String): Double? {
             val t = text.trim()
@@ -47,8 +76,11 @@ data class Amount(
             val (num, den) = m.destructured
             if (num.length > 1 && num.startsWith("0")) return null
             if (den.length > 1 && den.startsWith("0")) return null
-            if (den.toDouble() == 0.0) return null
-            return (num.toDouble() / den.toDouble()).takeIf { it.isFinite() }
+            val numD = num.toDouble()
+            val denD = den.toDouble()
+            if (denD == 0.0) return null
+            if (!numD.isFinite() || !denD.isFinite()) return null
+            return (numD / denD).takeIf { it.isFinite() }
         }
     }
 }

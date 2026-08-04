@@ -7,6 +7,10 @@ package house.rookery.beeswax
  *    runs are plain text (canonical suite: testMetadataBreak vs testComments).
  * Returned spans are non-overlapping and in source order. Line comment spans do
  * NOT include the terminating newline.
+ *
+ * Callers pass `to == source.length` in this codebase; a `to` that cuts inside a
+ * dash run or a block comment clips mechanically (spans clamp to `to`) — the
+ * dash-run count only ever looks at characters within [from, to).
  */
 internal object Comments {
 

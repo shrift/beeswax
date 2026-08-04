@@ -52,8 +52,25 @@ class CorpusTest {
                     assertEquals('}', text[a.span.end - 1], "$path: amount span must end at }")
                 }
             }
-            for (cw in recipe.cookware) assertEquals('#', text[cw.span.start], "$path: cookware sigil")
-            for (t in recipe.timers) assertEquals('~', text[t.span.start], "$path: timer sigil")
+            for (cw in recipe.cookware) {
+                assertEquals('#', text[cw.span.start], "$path: cookware sigil")
+                assertEquals(cw.name, cw.nameSpan.textIn(text), "$path: cookware nameSpan drift")
+            }
+            for (t in recipe.timers) {
+                assertEquals('~', text[t.span.start], "$path: timer sigil")
+                t.nameSpan?.let { ns ->
+                    assertEquals(t.name, ns.textIn(text), "$path: timer nameSpan drift")
+                }
+            }
+            for (entry in recipe.metadata) {
+                assertEquals(entry.value, entry.valueSpan.textIn(text), "$path: metadata valueSpan drift for ${entry.key}")
+            }
+            for (ing in recipe.ingredients) {
+                ing.noteSpan?.let { ns ->
+                    assertEquals('(', text[ns.start], "$path: note span must start at (")
+                    assertEquals(')', text[ns.end - 1], "$path: note span must end at )")
+                }
+            }
         }
     }
 
@@ -65,8 +82,8 @@ class CorpusTest {
         val cookware = all.sumOf { it.cookware.size }
         println("fixture totals: $ingredients ingredients, $cookware cookware, $timers timers")
         assertTrue(ingredients >= 100, "expected a large ingredient count, got $ingredients")
-        assertTrue(timers >= 20, "expected many timers, got $timers")
-        assertTrue(cookware >= 8, "expected several cookware tokens, got $cookware")
+        assertTrue(timers >= 35, "expected many timers, got $timers")
+        assertTrue(cookware >= 20, "expected several cookware tokens, got $cookware")
     }
 
     @Test

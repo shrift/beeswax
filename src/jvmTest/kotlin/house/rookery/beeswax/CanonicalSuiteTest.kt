@@ -21,7 +21,10 @@ class CanonicalSuiteTest {
             @Suppress("UNCHECKED_CAST")
             val expected = tc["result"] as Map<String, Any?>
             val problems = compare(expected, CooklangParser.parse(source))
-            if (problems.isNotEmpty()) failures += "$name:\n    " + problems.joinToString("\n    ")
+            if (problems.isNotEmpty()) {
+                failures += "$name:\n    " + problems.joinToString("\n    ") +
+                    "\n    source: " + source.replace("\n", "\\n")
+            }
         }
         assertTrue(
             failures.isEmpty(),

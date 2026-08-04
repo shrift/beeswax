@@ -39,6 +39,14 @@ class AmountTest {
     }
 
     @Test
+    fun hugeFractionPartsAreTextual() {
+        // A fraction part that overflows Double parses to Infinity; dividing it away
+        // (e.g. 1/Infinity == 0.0) must not silently produce a finite-looking result.
+        assertNull(Amount.parseNumeric("1/" + "9".repeat(400)))
+        assertNull(Amount.parseNumeric("9".repeat(400) + "/1"))
+    }
+
+    @Test
     fun doubleSyntaxThatIsNotARecipeQuantityStaysTextual() {
         // String.toDouble accepts all of these; a recipe quantity grammar must not.
         assertNull(Amount.parseNumeric("1e2"))      // exponent notation

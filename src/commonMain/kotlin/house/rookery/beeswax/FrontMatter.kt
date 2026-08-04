@@ -30,22 +30,7 @@ internal object FrontMatter {
                 return FrontMatterResult(entries, bodyStart)
             }
 
-            val colon = line.indexOf(':')
-            if (colon >= 0) {
-                val key = line.substring(0, colon).trim()
-                val afterColon = line.substring(colon + 1)
-                val value = afterColon.trim()
-                if (key.isNotEmpty()) {
-                    val valueStart = lineStart + colon + 1 + (afterColon.length - afterColon.trimStart().length)
-                    entries += MetadataEntry(
-                        key = key,
-                        value = value,
-                        span = Span(lineStart, lineEnd),
-                        valueSpan = Span(valueStart, valueStart + value.length),
-                        origin = MetadataOrigin.FRONT_MATTER,
-                    )
-                }
-            }
+            parseKeyValueLine(line, Span(lineStart, lineEnd), 0, MetadataOrigin.FRONT_MATTER)?.let { entries += it }
             if (newline == -1) break
             lineStart = lineEnd + 1
         }
