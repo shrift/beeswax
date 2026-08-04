@@ -11,6 +11,8 @@ class AmountTest {
         assertEquals(2.0, Amount.parseNumeric("2"))
         assertEquals(0.5, Amount.parseNumeric("0.5"))
         assertEquals(240.0, Amount.parseNumeric("240"))
+        assertEquals(0.0, Amount.parseNumeric("0"))
+        assertEquals(10.0, Amount.parseNumeric("10"))
     }
 
     @Test
@@ -30,6 +32,10 @@ class AmountTest {
         assertNull(Amount.parseNumeric("1 1/2"))   // corpus: Mac & Cheese — mixed numbers stay textual in v0.1
         assertNull(Amount.parseNumeric(""))
         assertNull(Amount.parseNumeric("1/0"))
+        assertNull(Amount.parseNumeric("007"))       // leading-zero padding: textual, symmetric with fractions
+        assertNull(Amount.parseNumeric("00"))
+        assertNull(Amount.parseNumeric("01.5"))
+        assertNull(Amount.parseNumeric("9".repeat(400))) // overflows Double -> Infinity, must stay textual
     }
 
     @Test

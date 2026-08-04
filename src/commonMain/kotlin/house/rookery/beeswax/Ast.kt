@@ -25,7 +25,7 @@ data class Amount(
     val numericQuantity: Double? = parseNumeric(quantityText)
 
     companion object {
-        private val DECIMAL = Regex("""^\d+(?:\.\d+)?$""")
+        private val DECIMAL = Regex("""^(?:0|[1-9]\d*)(?:\.\d+)?$""")
         private val FRACTION = Regex("""^(\d+)\s*/\s*(\d+)$""")
 
         /**
@@ -35,17 +35,20 @@ data class Amount(
          * suffixes, signs, "Infinity", and "NaN" are prose, not quantities.
          * A leading zero on either side of a fraction ("01/2", "1/02") makes
          * it textual — canonical testFractionsLike pins the numerator case;
-         * the denominator rule is our symmetric extension.
+         * the denominator rule is our symmetric extension. The same padding
+         * rule applies to plain decimals ("007", "01.5" are textual, "0" and
+         * "0.5" are not), for symmetry with the fraction rule. Values that
+         * overflow Double (e.g. a 400-digit run) are also textual.
          */
         fun parseNumeric(text: String): Double? {
             val t = text.trim()
-            if (DECIMAL.matches(t)) return t.toDouble()
+            if (DECIMAL.matches(t)) return t.toDouble().takeIf { it.isFinite() }
             val m = FRACTION.find(t) ?: return null
             val (num, den) = m.destructured
             if (num.length > 1 && num.startsWith("0")) return null
             if (den.length > 1 && den.startsWith("0")) return null
             if (den.toDouble() == 0.0) return null
-            return num.toDouble() / den.toDouble()
+            return (num.toDouble() / den.toDouble()).takeIf { it.isFinite() }
         }
     }
 }
