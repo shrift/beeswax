@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertContentEquals
+import kotlin.text.CharacterCodingException
 
 class QuantityRewriteTest {
 
@@ -76,6 +77,56 @@ class QuantityRewriteTest {
         val edited = "Oops, prefix. $src"
         assertFailsWith<IllegalArgumentException> {
             QuantityRewrite.rewriteQuantity(edited, recipe.ingredients.single(), "2", "cups")
+        }
+    }
+
+    @Test
+    fun staleAmountSpanIsRejected() {
+        // text inserted between the name and the braces shifts the amount span
+        // out from under the token without disturbing the '@' or name checks —
+        // must be caught explicitly, or the splice corrupts the file.
+        val src = "Add @milk{3/4%cup} now."
+        val recipe = CooklangParser.parse(src)
+        val staleToken = recipe.ingredients.single()
+        val edited = "Add @milk fresh{3/4%cup} now."
+        assertFailsWith<IllegalArgumentException> {
+            QuantityRewrite.rewriteQuantity(edited, staleToken, "2", "cups")
+        }
+    }
+
+    @Test
+    fun structuralCharactersInQuantityAreRejected() {
+        val src = "Add @milk{1%cup}."
+        val recipe = CooklangParser.parse(src)
+        val ing = recipe.ingredients.single()
+        for (bad in listOf("2%g", "2}", "2{", "2\n3")) {
+            assertFailsWith<IllegalArgumentException> {
+                QuantityRewrite.rewriteQuantity(src, ing, bad, "cups")
+            }
+        }
+    }
+
+    @Test
+    fun structuralCharactersInUnitAreRejected() {
+        val src = "Add @milk{1%cup}."
+        val recipe = CooklangParser.parse(src)
+        val ing = recipe.ingredients.single()
+        for (bad in listOf("g}", "g{", "g\ng")) {
+            assertFailsWith<IllegalArgumentException> {
+                QuantityRewrite.rewriteQuantity(src, ing, "2", bad)
+            }
+        }
+    }
+
+    @Test
+    fun invalidUtf8IsRejectedNotMangled() {
+        val src = "Add @milk{1%cup}."
+        val recipe = CooklangParser.parse(src)
+        val ing = recipe.ingredients.single()
+        val bytes = src.encodeToByteArray()
+        bytes[0] = 0xFF.toByte()
+        assertFailsWith<CharacterCodingException> {
+            QuantityRewrite.rewriteQuantityBytes(bytes, ing, "2", "cups")
         }
     }
 }
