@@ -131,6 +131,39 @@ class IngredientTokenizerTest {
     }
 
     @Test
+    fun multiWordNameTailDoesNotCrossAnotherSigil() {
+        // Reference (cookcli 0.32.1) probe: "@salt, then @pepper{1%tsp}" tokenizes
+        // as ingredient "salt" (single-word, no amount), text ", then ", ingredient
+        // "pepper" with amount 1 tsp — the tail scan for "salt" must stop at the
+        // '@' that opens the next token, not run all the way to pepper's '{'.
+        val src = "@salt, then @pepper{1%tsp}"
+        val items = tokenize(src)
+        assertEquals(3, items.size)
+        val salt = items[0] as IngredientToken
+        assertEquals("salt", salt.name)
+        assertNull(salt.amount)
+        assertEquals(", then ", (items[1] as TextRun).text)
+        val pepper = items[2] as IngredientToken
+        assertEquals("pepper", pepper.name)
+        assertEquals("1", pepper.amount?.quantityText)
+        assertEquals("tsp", pepper.amount?.unit)
+    }
+
+    @Test
+    fun multiWordNameTailDoesNotCrossACommentClaim() {
+        // Reference probe: "@salt -- see {2%g}" tokenizes as ingredient "salt"
+        // (single-word, no amount) followed by a text item " " — the comment
+        // "-- see {2%g}" must not be absorbed into the ingredient's name just
+        // because it happens to contain a '{'.
+        val src = "@salt -- see {2%g}\n"
+        val items = tokenize(src)
+        val salt = items[0] as IngredientToken
+        assertEquals("salt", salt.name)
+        assertNull(salt.amount)
+        assertEquals("@salt", salt.span.textIn(src))
+    }
+
+    @Test
     fun commentStartingInsideBracesInvalidatesTheGroup() {
         // "-- x%g}" is a comment claim (left-to-right); the brace group must not
         // absorb it. The token degrades exactly like an unclosed brace: name-only

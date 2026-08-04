@@ -98,6 +98,24 @@ class CookwareTimerTokenizerTest {
     }
 
     @Test
+    fun multiWordNameTailDoesNotCrossAnotherSigil() {
+        // Reference (cookcli 0.32.1) probe: "#pan lid, then #pot{2}" tokenizes as
+        // cookware "pan" (single-word, no amount), text " lid, then ", cookware
+        // "pot" with amount 2 — the tail scan for "pan" must stop at the '#' that
+        // opens the next token, not run all the way to pot's '{'.
+        val src = "#pan lid, then #pot{2}"
+        val items = tokenize(src)
+        assertEquals(3, items.size)
+        val pan = items[0] as CookwareToken
+        assertEquals("pan", pan.name)
+        assertNull(pan.amount)
+        assertEquals(" lid, then ", (items[1] as TextRun).text)
+        val pot = items[2] as CookwareToken
+        assertEquals("pot", pot.name)
+        assertEquals("2", pot.amount?.quantityText)
+    }
+
+    @Test
     fun cookwareNeverCapturesANote() {
         // CookwareToken has no note field by canonical design: "(hot) now" is not absorbed
         val src = "grab a #pan(hot) now"

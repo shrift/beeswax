@@ -78,23 +78,34 @@ internal object StepTokenizer {
 
     /**
      * Multi-word rule (per the spec EBNF): the name opens with a maximal
-     * name-char run (the "word"), and if a '{' follows anywhere later on the
-     * same line, EVERY character up to it — including spaces, digits, and
+     * name-char run (the "word"), and if a '{' follows later on the same
+     * line, EVERY character up to it — including spaces, digits, and
      * punctuation like '-' — joins the name (right-trimmed of trailing
-     * spaces). Only a genuine line break or reaching the end without a '{'
-     * falls back to the single-word rule (or for timers, which never allow
-     * multi-word names). Returns null when no valid name starts here (e.g.
-     * "@ 5").
+     * spaces). The tail scan stops short, though, at whichever comes first:
+     * a line break, another sigil ('@', '#', '~' — reference: cookcli 0.32.1
+     * tokenizes "@salt, then @pepper{1%tsp}" as two separate ingredients,
+     * not one name that swallows the second '@'), or the start of a comment
+     * claim (reference: "@salt -- see {2%g}" does not absorb the comment's
+     * '{' into the name). Only when none of those interrupt before a '{' is
+     * reached does the multi-word name form; otherwise (or for timers, which
+     * never allow multi-word names) the single-word rule applies. Returns
+     * null when no valid name starts here (e.g. "@ 5").
      */
-    private fun parseName(source: String, nameStart: Int, limit: Int, multiWord: Boolean): NameParse? {
+    private fun parseName(source: String, nameStart: Int, limit: Int, multiWord: Boolean, comments: List<Span>): NameParse? {
         // A name must BEGIN with a name character: "@ home {later}" is text, not a token.
         if (nameStart >= limit || !isNameChar(source[nameStart])) return null
         if (multiWord) {
             var j = nameStart
             while (j < limit && isNameChar(source[j])) j++
+            // Cap the tail scan at the nearest comment claim, if any, so a
+            // comment's own text (which may contain '{') never gets pulled in.
+            val commentStart = comments.filter { it.start in j..limit }.minOfOrNull { it.start } ?: limit
             var k = j
-            while (k < limit && source[k] != '{' && source[k] != '\n') k++
-            if (k < limit && source[k] == '{') {
+            while (k < limit && k < commentStart &&
+                source[k] != '{' && source[k] != '\n' &&
+                source[k] != '@' && source[k] != '#' && source[k] != '~'
+            ) k++
+            if (k < limit && k < commentStart && source[k] == '{') {
                 var end = k
                 while (end > nameStart && source[end - 1] == ' ') end--
                 if (end > nameStart) return NameParse(Span(nameStart, end), k)
@@ -148,7 +159,7 @@ internal object StepTokenizer {
     // ---- token parsers ---------------------------------------------------------
 
     private fun parseIngredient(source: String, at: Int, limit: Int, comments: List<Span>): IngredientToken? {
-        val name = parseName(source, at + 1, limit, multiWord = true) ?: return null
+        val name = parseName(source, at + 1, limit, multiWord = true, comments) ?: return null
         val braces = parseBraces(source, name.next, limit, comments)
         var end = braces?.end ?: name.nameSpan.end
         var note: NoteParse? = null
@@ -169,7 +180,7 @@ internal object StepTokenizer {
     }
 
     private fun parseCookware(source: String, at: Int, limit: Int, comments: List<Span>): CookwareToken? {
-        val name = parseName(source, at + 1, limit, multiWord = true) ?: return null
+        val name = parseName(source, at + 1, limit, multiWord = true, comments) ?: return null
         val braces = parseBraces(source, name.next, limit, comments)
         val end = braces?.end ?: name.nameSpan.end
         return CookwareToken(
@@ -181,7 +192,7 @@ internal object StepTokenizer {
     }
 
     private fun parseTimer(source: String, at: Int, limit: Int, comments: List<Span>): TimerToken? {
-        val name = parseName(source, at + 1, limit, multiWord = false)
+        val name = parseName(source, at + 1, limit, multiWord = false, comments)
         val braces = parseBraces(source, name?.next ?: (at + 1), limit, comments)
         if (name == null && braces == null) return null // "~ {5}" and "~ 5" stay text
         if (braces == null) {
