@@ -102,4 +102,24 @@ class BlockParserTest {
     fun sourceIsKeptVerbatim() {
         assertEquals(mini, recipe.source)
     }
+
+    @Test
+    fun malformedInlineMetadataFallsBackToStepText() {
+        val source = "Add flour\n>> just some text no colon\nand mix\n"
+        val malformed = CooklangParser.parse(source)
+        assertEquals(1, malformed.steps.size)
+        val step = malformed.steps.single()
+        assertTrue(step.span.textIn(source).contains(">> just some text"))
+        val text = step.items.filterIsInstance<TextRun>().joinToString("") { it.text }
+        assertTrue(text.contains(">> just some text"))
+    }
+
+    @Test
+    fun emptyKeyInlineMetadataFallsBackToStepText() {
+        val source = ">> : value only\n"
+        val malformed = CooklangParser.parse(source)
+        assertEquals(1, malformed.steps.size)
+        val step = malformed.steps.single()
+        assertTrue(step.span.textIn(source).contains(">> : value only"))
+    }
 }

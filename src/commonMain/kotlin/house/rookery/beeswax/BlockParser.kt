@@ -55,6 +55,9 @@ internal object BlockParser {
                 sections += Section(Span(start, end), currentName, currentHeaderSpan, blocks.toList())
             }
             blocks = mutableListOf()
+            // Invariant: header state never survives past the section it opened.
+            currentName = null
+            currentHeaderSpan = null
         }
 
         for (line in lines) {
@@ -69,25 +72,29 @@ internal object BlockParser {
                 }
 
                 trimmed.startsWith(">>") -> {
-                    flushBlocks()
+                    // Parse BEFORE committing to metadata semantics: a `>>` line that
+                    // fails the key:value grammar is not metadata at all, and must fall
+                    // through to plain step text rather than vanish (total-parser contract).
                     val vis = line.visible
                     val arrow = vis.indexOf(">>")
                     val colon = vis.indexOf(':', arrow + 2)
-                    if (colon >= 0) {
-                        val key = vis.substring(arrow + 2, colon).trim()
+                    val key = if (colon >= 0) vis.substring(arrow + 2, colon).trim() else ""
+                    if (colon >= 0 && key.isNotEmpty()) {
+                        flushBlocks()
                         val afterColon = vis.substring(colon + 1)
                         val value = afterColon.trim()
-                        if (key.isNotEmpty()) {
-                            val valueStart = line.span.start + colon + 1 +
-                                (afterColon.length - afterColon.trimStart().length)
-                            inlineMetadata += MetadataEntry(
-                                key = key,
-                                value = value,
-                                span = line.span,
-                                valueSpan = Span(valueStart, valueStart + value.length),
-                                origin = MetadataOrigin.INLINE,
-                            )
-                        }
+                        val valueStart = line.span.start + colon + 1 +
+                            (afterColon.length - afterColon.trimStart().length)
+                        inlineMetadata += MetadataEntry(
+                            key = key,
+                            value = value,
+                            span = line.span,
+                            valueSpan = Span(valueStart, valueStart + value.length),
+                            origin = MetadataOrigin.INLINE,
+                        )
+                    } else {
+                        flushNote()
+                        pendingStepLines += line
                     }
                 }
 
