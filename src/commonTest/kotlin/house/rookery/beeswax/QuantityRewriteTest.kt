@@ -119,6 +119,43 @@ class QuantityRewriteTest {
     }
 
     @Test
+    fun degenerateTokensAreRejectedNotIndexOutOfBounds() {
+        // Hand-built garbage tokens that a naive re-index would crash on before ever
+        // reaching the structural-character checks. Before the guards, both threw
+        // StringIndexOutOfBoundsException, breaking the "always IllegalArgumentException"
+        // contract from the KDoc.
+        val src = "Add @milk{1%cup}."
+
+        // An empty span sitting exactly at source.length: `source[span.start]` indexes
+        // past the end.
+        val emptySpanAtEnd = IngredientToken(
+            span = Span(src.length, src.length),
+            name = "",
+            nameSpan = Span(src.length, src.length),
+            amount = null,
+            note = null,
+            noteSpan = null,
+        )
+        assertFailsWith<IllegalArgumentException> {
+            QuantityRewrite.rewriteQuantity(src, emptySpanAtEnd, "2", "cups")
+        }
+
+        // span is in-bounds and points at '@', but nameSpan reaches past source.length —
+        // nameSpan.textIn(source) would otherwise throw.
+        val nameSpanBeyondSource = IngredientToken(
+            span = Span(4, 9),
+            name = "milk",
+            nameSpan = Span(5, src.length + 50),
+            amount = null,
+            note = null,
+            noteSpan = null,
+        )
+        assertFailsWith<IllegalArgumentException> {
+            QuantityRewrite.rewriteQuantity(src, nameSpanBeyondSource, "2", "cups")
+        }
+    }
+
+    @Test
     fun invalidUtf8IsRejectedNotMangled() {
         val src = "Add @milk{1%cup}."
         val recipe = CooklangParser.parse(src)

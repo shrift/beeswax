@@ -5,7 +5,7 @@ package house.rookery.beeswax
  * `{quantity%unit}` group (or insert one after a braceless name) and leave every
  * other character — and therefore every other byte — untouched.
  */
-object QuantityRewrite {
+public object QuantityRewrite {
 
     /**
      * @param source the EXACT text the [ingredient] was parsed from
@@ -17,14 +17,20 @@ object QuantityRewrite {
      *         contain structural characters (`{`, `}`, `%` in the quantity, or a newline)
      *         that would corrupt the surrounding syntax
      */
-    fun rewriteQuantity(
+    public fun rewriteQuantity(
         source: String,
         ingredient: IngredientToken,
         newQuantity: String,
         newUnit: String?,
     ): String {
+        // Degenerate/empty spans must be rejected BEFORE any indexing or substring
+        // call below — otherwise a hand-built or corrupted token (e.g. span.start
+        // at source.length) throws StringIndexOutOfBoundsException instead of the
+        // IllegalArgumentException this function's contract promises.
+        require(ingredient.span.start < ingredient.span.end) { "ingredient span is empty or invalid" }
         require(ingredient.span.end <= source.length) { "token span exceeds source" }
         require(source[ingredient.span.start] == '@') { "span does not point at an ingredient token" }
+        require(ingredient.nameSpan.end <= source.length) { "stale name span" }
         require(ingredient.nameSpan.textIn(source) == ingredient.name) {
             "stale token: name at span is '${ingredient.nameSpan.textIn(source)}', expected '${ingredient.name}'"
         }
@@ -60,7 +66,7 @@ object QuantityRewrite {
      *
      * @throws CharacterCodingException when [sourceBytes] is not well-formed UTF-8
      */
-    fun rewriteQuantityBytes(
+    public fun rewriteQuantityBytes(
         sourceBytes: ByteArray,
         ingredient: IngredientToken,
         newQuantity: String,

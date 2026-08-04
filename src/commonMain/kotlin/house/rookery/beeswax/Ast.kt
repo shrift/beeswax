@@ -1,9 +1,9 @@
 package house.rookery.beeswax
 
-enum class MetadataOrigin { FRONT_MATTER, INLINE }
+public enum class MetadataOrigin { FRONT_MATTER, INLINE }
 
 /** One `key: value` pair, from YAML front matter or a `>> key: value` line. */
-data class MetadataEntry(
+public data class MetadataEntry(
     val key: String,
     val value: String,
     /** The whole line (front matter) or whole `>>` line. */
@@ -40,7 +40,7 @@ internal fun parseKeyValueLine(visible: String, lineSpan: Span, keyStart: Int, o
 }
 
 /** The `{quantity%unit}` group of a token. [span] covers the braces inclusively. */
-data class Amount(
+public data class Amount(
     val span: Span,
     /** Trimmed text before `%` (or the whole braces content when no `%`). "" for `{}`. */
     val quantityText: String,
@@ -50,7 +50,7 @@ data class Amount(
     /** Numeric value when the quantity is a plain number or simple fraction, else null. */
     val numericQuantity: Double? = parseNumeric(quantityText)
 
-    companion object {
+    public companion object {
         private val DECIMAL = Regex("""^(?:0|[1-9]\d*)(?:\.\d+)?$""")
         private val FRACTION = Regex("""^(\d+)\s*/\s*(\d+)$""")
 
@@ -69,7 +69,7 @@ data class Amount(
          * itself would otherwise look finite (e.g. 1/9…9 (400 nines) must not
          * silently divide down to 0.0).
          */
-        fun parseNumeric(text: String): Double? {
+        public fun parseNumeric(text: String): Double? {
             val t = text.trim()
             if (DECIMAL.matches(t)) return t.toDouble().takeIf { it.isFinite() }
             val m = FRACTION.find(t) ?: return null
@@ -85,9 +85,9 @@ data class Amount(
     }
 }
 
-sealed interface InlineItem {
+public sealed interface InlineItem {
     /** Exact extent of this item in the source, from first to last character. */
-    val span: Span
+    public val span: Span
 }
 
 /**
@@ -96,9 +96,9 @@ sealed interface InlineItem {
  * tokenizer only stops the escaped sigil from opening a token; it never strips
  * the backslash. Unescaping for display is a consumer concern.
  */
-data class TextRun(override val span: Span, val text: String) : InlineItem
+public data class TextRun(override val span: Span, val text: String) : InlineItem
 
-data class IngredientToken(
+public data class IngredientToken(
     /** From `@` through the last consumed character (name, braces, or note). */
     override val span: Span,
     val name: String,
@@ -112,7 +112,7 @@ data class IngredientToken(
     val noteSpan: Span?,
 ) : InlineItem
 
-data class CookwareToken(
+public data class CookwareToken(
     override val span: Span,
     val name: String,
     /** Always contained within [span]. */
@@ -120,7 +120,7 @@ data class CookwareToken(
     val amount: Amount?,
 ) : InlineItem
 
-data class TimerToken(
+public data class TimerToken(
     override val span: Span,
     /** null for anonymous timers like `~{30%minutes}`. */
     val name: String?,
@@ -130,17 +130,17 @@ data class TimerToken(
     val amount: Amount?,
 ) : InlineItem
 
-sealed interface Block {
-    val span: Span
+public sealed interface Block {
+    public val span: Span
 }
 
 /** One blank-line-separated paragraph of instruction prose (may span multiple lines). */
-data class Step(override val span: Span, val items: List<InlineItem>) : Block
+public data class Step(override val span: Span, val items: List<InlineItem>) : Block
 
 /** One `>`-prefixed note paragraph (consecutive `>` lines merged). */
-data class Note(override val span: Span, val text: String) : Block
+public data class Note(override val span: Span, val text: String) : Block
 
-data class Section(
+public data class Section(
     /** Full extent of the section: from the header line (or first block for the implicit section) through the last block's end. Span(0,0) for an empty implicit section. */
     val span: Span,
     /** null for the implicit unnamed section before the first `== header ==`. */
@@ -150,7 +150,7 @@ data class Section(
     val blocks: List<Block>,
 )
 
-data class Recipe(
+public data class Recipe(
     /** The exact source text this recipe was parsed from. All spans index into it. */
     val source: String,
     val metadata: List<MetadataEntry>,
@@ -162,5 +162,5 @@ data class Recipe(
     val timers: List<TimerToken> get() = steps.flatMap { it.items.filterIsInstance<TimerToken>() }
 
     /** Flat key→value view; later entries (inline `>>`) shadow earlier ones. */
-    fun metadataMap(): Map<String, String> = metadata.associate { it.key to it.value }
+    public fun metadataMap(): Map<String, String> = metadata.associate { it.key to it.value }
 }

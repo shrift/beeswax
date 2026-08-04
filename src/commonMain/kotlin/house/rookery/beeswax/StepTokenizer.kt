@@ -12,13 +12,40 @@ internal object StepTokenizer {
 
     fun tokenize(source: String, range: Span, commentSpans: List<Span>): List<InlineItem> {
         // Clip comments to the range so partially-overlapping block comments still skip cleanly.
-        val comments = commentSpans.mapNotNull { c ->
-            if (c.end <= range.start || c.start >= range.end) null
-            else Span(maxOf(c.start, range.start), minOf(c.end, range.end))
+        // commentSpans is sorted and non-overlapping (Comments.scan produces it left-to-right),
+        // so both its starts and ends are non-decreasing — binary search for the first span
+        // that could possibly overlap this step, then walk forward only through spans that
+        // actually do. tokenize is called once per step, so a full-list re-scan here would be
+        // O(steps * comments) — exactly the quadratic blowup this pass eliminates, and it can
+        // dominate a comment-heavy document even though it looks like "once per step, cheap."
+        // The narrowed `comments` list this produces is small (bounded by spans genuinely
+        // inside this one step), so the per-token lookups below (parseBraces/parseNote/
+        // parseName) are left as plain linear scans over it — bounded by token length, not
+        // worth their own cursor/binary-search.
+        var lo = 0
+        var hi = commentSpans.size
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            if (commentSpans[mid].end <= range.start) lo = mid + 1 else hi = mid
+        }
+        val comments = mutableListOf<Span>()
+        var scan = lo
+        while (scan < commentSpans.size && commentSpans[scan].start < range.end) {
+            val c = commentSpans[scan]
+            if (c.end > range.start) {
+                comments += Span(maxOf(c.start, range.start), minOf(c.end, range.end))
+            }
+            scan++
         }
         val items = mutableListOf<InlineItem>()
         var textStart = range.start
         var i = range.start
+        // Cursor into `comments`: it is sorted (order preserved from commentSpans),
+        // and `i` only ever moves forward (single-char steps or jumps to a token's/
+        // comment's end), so this only ever advances — turning the per-character
+        // "is there a comment starting exactly here" check from an O(m) scan into
+        // an amortized O(1) one.
+        var cIdx = 0
 
         fun flushText(upTo: Int) {
             if (upTo > textStart) {
@@ -27,7 +54,8 @@ internal object StepTokenizer {
         }
 
         while (i < range.end) {
-            val comment = comments.firstOrNull { it.start == i }
+            while (cIdx < comments.size && comments[cIdx].start < i) cIdx++
+            val comment = if (cIdx < comments.size && comments[cIdx].start == i) comments[cIdx] else null
             if (comment != null) {
                 flushText(i)
                 i = comment.end

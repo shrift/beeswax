@@ -14,6 +14,7 @@ kotlin {
     // JVM only for now: the Android app consumes JVM artifacts.
     // The parser is pure commonMain, so more targets are a later build-file flip.
     jvm()
+    explicitApi()
 
     sourceSets {
         commonTest.dependencies {
@@ -23,7 +24,6 @@ kotlin {
             implementation("org.yaml:snakeyaml:2.4")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
         }
-        // jvmTest dependencies are added by the canonical-suite and oracle tasks.
     }
 }
 

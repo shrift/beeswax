@@ -5,9 +5,9 @@ package house.rookery.beeswax
  * token grammar is preserved as plain text. All spans index into [Recipe.source],
  * which is the argument string verbatim.
  */
-object CooklangParser {
+public object CooklangParser {
 
-    fun parse(source: String): Recipe {
+    public fun parse(source: String): Recipe {
         val frontMatter = FrontMatter.scan(source)
         val commentSpans = Comments.scan(source, frontMatter.bodyStart, source.length)
         val lines = Lines.split(source, frontMatter.bodyStart, source.length, commentSpans)

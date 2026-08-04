@@ -5,14 +5,14 @@ package house.rookery.beeswax
  * the native coordinate system of Kotlin string operations, so span edits are a
  * plain replaceRange. Use [toUtf8ByteSpan] when byte coordinates are needed.
  */
-data class Span(val start: Int, val end: Int) {
+public data class Span(val start: Int, val end: Int) {
     init {
         require(start >= 0 && end >= start) { "invalid span [$start, $end)" }
     }
 
-    val length: Int get() = end - start
+    public val length: Int get() = end - start
 
-    fun textIn(source: String): String = source.substring(start, end)
+    public fun textIn(source: String): String = source.substring(start, end)
 }
 
 /**
@@ -26,7 +26,7 @@ data class Span(val start: Int, val end: Int) {
  * This walks the string from the start on every call, so it is O(n) in [utf16Offset];
  * batch conversion can be added later if profiling shows it's needed.
  */
-fun String.utf8ByteOffsetOf(utf16Offset: Int): Int {
+public fun String.utf8ByteOffsetOf(utf16Offset: Int): Int {
     require(utf16Offset in 0..length) { "offset $utf16Offset out of range 0..$length" }
     var bytes = 0
     var i = 0
@@ -44,5 +44,5 @@ fun String.utf8ByteOffsetOf(utf16Offset: Int): Int {
 }
 
 /** This span's exact UTF-8 byte coordinates in [source]. */
-fun Span.toUtf8ByteSpan(source: String): Span =
+public fun Span.toUtf8ByteSpan(source: String): Span =
     Span(source.utf8ByteOffsetOf(start), source.utf8ByteOffsetOf(end))
