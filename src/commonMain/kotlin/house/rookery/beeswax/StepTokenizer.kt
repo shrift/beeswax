@@ -3,6 +3,10 @@ package house.rookery.beeswax
 /**
  * Scans one step paragraph for inline tokens. Operates on the ORIGINAL source —
  * nothing is ever copied or normalized; comments are skipped via their spans.
+ * [TextRun.text] is always a byte-faithful substring of the source: a backslash
+ * that escapes a sigil (see [isEscapedSigil]) is NOT stripped here, it just stops
+ * the sigil from opening a token and flows into the surrounding text run like any
+ * other character. Unescaping backslashes for display is a consumer concern.
  */
 internal object StepTokenizer {
 
@@ -31,7 +35,7 @@ internal object StepTokenizer {
                 continue
             }
             val c = source[i]
-            if (c == '@' || c == '#' || c == '~') {
+            if ((c == '@' || c == '#' || c == '~') && !isEscapedSigil(source, range.start, i)) {
                 val token: InlineItem? = when (c) {
                     '@' -> parseIngredient(source, i, range.end, comments)
                     '#' -> parseCookware(source, i, range.end, comments)
@@ -49,6 +53,31 @@ internal object StepTokenizer {
         }
         flushText(range.end)
         return items
+    }
+
+    /**
+     * Reference (cookcli 0.32.1) probes: a single backslash immediately before a
+     * sigil escapes it — `\@3:33`, `\#24` never open a token, and the CLI renders
+     * the text with the backslash stripped. Two backslashes escape each other and
+     * leave the sigil live — `\\@salt` renders as a literal `\` followed by a REAL
+     * ingredient `salt`. So a naive "is the immediately preceding char a backslash"
+     * check is wrong on the double-backslash case: it must count the *contiguous*
+     * run of backslashes ending right before [pos] and use parity (odd = escaped,
+     * even = the backslashes paired off and the sigil is live), matching the
+     * reference exactly. The scan never reads before [rangeStart] — a backslash
+     * belonging to a previous step/comment can never reach across the boundary.
+     * Escapes and comments are treated as non-interacting (this scan ignores
+     * comment spans entirely); the corpus has no case where a comment sits between
+     * a backslash and a sigil, so that interaction is left unhandled by design.
+     */
+    private fun isEscapedSigil(source: String, rangeStart: Int, pos: Int): Boolean {
+        var count = 0
+        var j = pos - 1
+        while (j >= rangeStart && source[j] == '\\') {
+            count++
+            j--
+        }
+        return count % 2 == 1
     }
 
     // ---- name scanning -------------------------------------------------------

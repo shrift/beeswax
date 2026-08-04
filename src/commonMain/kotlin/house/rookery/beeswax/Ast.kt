@@ -58,6 +58,12 @@ sealed interface InlineItem {
     val span: Span
 }
 
+/**
+ * [text] is always a byte-faithful substring of the source — including a
+ * backslash that escaped a sigil (`\@`, `\#`, `\~`) elsewhere in the step. The
+ * tokenizer only stops the escaped sigil from opening a token; it never strips
+ * the backslash. Unescaping for display is a consumer concern.
+ */
 data class TextRun(override val span: Span, val text: String) : InlineItem
 
 data class IngredientToken(

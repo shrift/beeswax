@@ -164,6 +164,50 @@ class IngredientTokenizerTest {
     }
 
     @Test
+    fun backslashEscapedSigilStaysLiteralText() {
+        // Reference (cookcli 0.32.1) probe: "cost \@3:33 in video" produces zero
+        // ingredients (CLI renders the text with the backslash stripped: "cost
+        // @3:33 in video"). Our TextRun stays RAW source, so the backslash itself
+        // is kept in the text — only the token classification matches the CLI.
+        val src = "cost \\@3:33 in video"
+        val items = tokenize(src)
+        assertEquals(1, items.size)
+        assertEquals(0, items.filterIsInstance<IngredientToken>().size)
+        assertEquals(src, (items[0] as TextRun).text)
+    }
+
+    @Test
+    fun doubleBackslashLeavesTheSigilUnescaped() {
+        // Reference probe: "\\@salt maybe" (two backslashes) renders as a literal
+        // single backslash in text, THEN a real ingredient "salt" — the pair of
+        // backslashes escapes itself, so the '@' is unescaped. A naive "is the
+        // immediately preceding char a backslash" check would get this wrong
+        // (it would see a '\' right before '@' and skip the token); the fix must
+        // count contiguous backslashes and use parity (odd = escaped).
+        val src = "\\\\@salt maybe"
+        val items = tokenize(src)
+        assertEquals(3, items.size)
+        assertEquals("\\\\", (items[0] as TextRun).text)
+        val salt = items[1] as IngredientToken
+        assertEquals("salt", salt.name)
+        assertNull(salt.amount)
+        assertEquals(" maybe", (items[2] as TextRun).text)
+    }
+
+    @Test
+    fun sigilAtRangeStartIsNeverTreatedAsEscaped() {
+        // A backslash sitting just OUTSIDE the tokenizer's range (e.g. belonging
+        // to a previous step/comment) must never reach across the boundary and
+        // escape a sigil that opens the range.
+        val src = "x\\@salt"
+        val range = Span(2, src.length) // starts at '@', the '\' at index 1 is out of range
+        val items = StepTokenizer.tokenize(src, range, Comments.scan(src, range.start, range.end))
+        assertEquals(1, items.size)
+        val salt = items[0] as IngredientToken
+        assertEquals("salt", salt.name)
+    }
+
+    @Test
     fun commentStartingInsideBracesInvalidatesTheGroup() {
         // "-- x%g}" is a comment claim (left-to-right); the brace group must not
         // absorb it. The token degrades exactly like an unclosed brace: name-only

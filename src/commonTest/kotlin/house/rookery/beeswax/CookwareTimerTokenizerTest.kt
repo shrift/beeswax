@@ -147,6 +147,31 @@ class CookwareTimerTokenizerTest {
     }
 
     @Test
+    fun backslashEscapedCookwareSigilStaysLiteralText() {
+        // Reference (cookcli 0.32.1) probe: "use \#24 scoop" produces zero cookware
+        // (CLI renders the text with the backslash stripped: "use #24 scoop"). Our
+        // TextRun stays RAW source, so the backslash itself is kept in the text —
+        // only the token classification matches the CLI.
+        val src = "use \\#24 scoop"
+        val items = tokenize(src)
+        assertEquals(1, items.size)
+        assertEquals(0, items.filterIsInstance<CookwareToken>().size)
+        assertEquals(src, (items[0] as TextRun).text)
+    }
+
+    @Test
+    fun backslashEscapedTimerSigilStaysLiteralText() {
+        // Same escape rule applied to the timer sigil '~' (not covered by a live
+        // corpus example or a direct CLI probe, but the escape check in
+        // StepTokenizer is shared across all three sigils).
+        val src = "ping \\~timer now"
+        val items = tokenize(src)
+        assertEquals(1, items.size)
+        assertEquals(0, items.filterIsInstance<TimerToken>().size)
+        assertEquals(src, (items[0] as TextRun).text)
+    }
+
+    @Test
     fun commentStartingInsideTimerBracesInvalidatesTheGroup() {
         val src = "wait ~{5 -- x%minutes}\n"
         val items = tokenize(src)
