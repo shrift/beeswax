@@ -22,8 +22,8 @@ class AstTest {
             source = "irrelevant here",
             metadata = emptyList(),
             sections = listOf(
-                Section(null, null, listOf(Note(Span(0, 5), "hi"), step1)),
-                Section("Dough", Span(11, 19), listOf(step2)),
+                Section(Span(0, 10), null, null, listOf(Note(Span(0, 5), "hi"), step1)),
+                Section(Span(11, 30), "Dough", Span(11, 19), listOf(step2)),
             ),
         )
         assertEquals(listOf(step1, step2), recipe.steps)

@@ -8,7 +8,7 @@ data class MetadataEntry(
     val value: String,
     /** The whole line (front matter) or whole `>>` line. */
     val span: Span,
-    /** Exactly the (trimmed) value text. */
+    /** Exactly the (trimmed) value text. Always contained within [span]. */
     val valueSpan: Span,
     val origin: MetadataOrigin,
 )
@@ -52,10 +52,11 @@ data class IngredientToken(
     /** From `@` through the last consumed character (name, braces, or note). */
     override val span: Span,
     val name: String,
+    /** Always contained within [span]. */
     val nameSpan: Span,
     /** null when the ingredient has no braces (single-word form like `@salt`). */
     val amount: Amount?,
-    /** `(…)` note content, ingredients only. */
+    /** `(…)` note content, ingredients only. Non-null exactly when [noteSpan] is non-null. */
     val note: String?,
     /** The whole `(…)` including parentheses. */
     val noteSpan: Span?,
@@ -64,6 +65,7 @@ data class IngredientToken(
 data class CookwareToken(
     override val span: Span,
     val name: String,
+    /** Always contained within [span]. */
     val nameSpan: Span,
     val amount: Amount?,
 ) : InlineItem
@@ -72,6 +74,7 @@ data class TimerToken(
     override val span: Span,
     /** null for anonymous timers like `~{30%minutes}`. */
     val name: String?,
+    /** Always contained within [span]. */
     val nameSpan: Span?,
     /** null for bare named timers like `~rest`. */
     val amount: Amount?,
@@ -88,6 +91,8 @@ data class Step(override val span: Span, val items: List<InlineItem>) : Block
 data class Note(override val span: Span, val text: String) : Block
 
 data class Section(
+    /** Full extent of the section: from the header line (or first block for the implicit section) through the last block's end. Span(0,0) for an empty implicit section. */
+    val span: Span,
     /** null for the implicit unnamed section before the first `== header ==`. */
     val name: String?,
     /** The whole header line, null for the implicit section. */
