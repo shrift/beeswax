@@ -217,7 +217,13 @@ internal object CookOracle {
                         val whole = f.getValue("whole").jsonPrimitive.content.toDouble()
                         val num = f.getValue("num").jsonPrimitive.content.toDouble()
                         val den = f.getValue("den").jsonPrimitive.content.toDouble()
-                        formatNumber(whole + num / den)
+                        // The CLI approximates decimal input as the nearest simple fraction and
+                        // reports the residual in `err` (e.g. our 0.48 becomes whole=0,num=1,den=2,
+                        // err=-0.02). Dropping err silently rounds 0.48 to 0.5 and produces a
+                        // spurious oracle disagreement — `err` must be added back in to recover
+                        // the CLI's actual magnitude.
+                        val err = f["err"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0
+                        formatNumber(whole + num / den + err)
                     }
                     else -> value.toString() // unknown shape — will surface as a diff
                 }

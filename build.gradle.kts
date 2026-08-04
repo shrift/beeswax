@@ -34,3 +34,10 @@ tasks.withType<Test>().configureEach {
         showStandardStreams = true
     }
 }
+
+// Local-only full-corpus sweep: activate with -Pbeeswax.corpusDir=/path/to/recipes
+// or the BEESWAX_CORPUS_DIR environment variable. Unset ⇒ the sweep test skips.
+tasks.withType<Test>().configureEach {
+    val corpusDir = (findProperty("beeswax.corpusDir") as String?) ?: System.getenv("BEESWAX_CORPUS_DIR")
+    if (corpusDir != null) systemProperty("beeswax.corpusDir", corpusDir)
+}
