@@ -129,4 +129,20 @@ class IngredientTokenizerTest {
         assertEquals(src.length, items.last().span.end)
         assertEquals(0, items.first().span.start)
     }
+
+    @Test
+    fun commentStartingInsideBracesInvalidatesTheGroup() {
+        // "-- x%g}" is a comment claim (left-to-right); the brace group must not
+        // absorb it. The token degrades exactly like an unclosed brace: name-only
+        // ingredient, '{' onward is text, and the comment is skipped by the outer loop.
+        val src = "@salt{2 -- x%g}\n"
+        val items = tokenize(src)
+        assertEquals(3, items.size)
+        val salt = items[0] as IngredientToken
+        assertEquals("salt", salt.name)
+        assertNull(salt.amount)
+        assertEquals("@salt", salt.span.textIn(src))
+        assertEquals("{2 ", (items[1] as TextRun).text)
+        assertEquals("\n", (items[2] as TextRun).text)
+    }
 }

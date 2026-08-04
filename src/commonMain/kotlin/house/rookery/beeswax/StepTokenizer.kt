@@ -33,9 +33,9 @@ internal object StepTokenizer {
             val c = source[i]
             if (c == '@' || c == '#' || c == '~') {
                 val token: InlineItem? = when (c) {
-                    '@' -> parseIngredient(source, i, range.end)
-                    '#' -> parseCookware(source, i, range.end)
-                    else -> parseTimer(source, i, range.end)
+                    '@' -> parseIngredient(source, i, range.end, comments)
+                    '#' -> parseCookware(source, i, range.end, comments)
+                    else -> parseTimer(source, i, range.end, comments)
                 }
                 if (token != null) {
                     flushText(i)
@@ -103,10 +103,14 @@ internal object StepTokenizer {
 
     private data class BraceParse(val amount: Amount, val end: Int)
 
-    private fun parseBraces(source: String, braceStart: Int, limit: Int): BraceParse? {
+    private fun parseBraces(source: String, braceStart: Int, limit: Int, comments: List<Span>): BraceParse? {
         if (braceStart >= limit || source[braceStart] != '{') return null
         val close = source.indexOf('}', braceStart + 1)
         if (close == -1 || close >= limit) return null
+        // Comments are claimed strictly left-to-right: a comment starting inside
+        // the group means "-- …}" belongs to the comment, not the braces. The
+        // group is invalid — degrade exactly like the unclosed-brace case.
+        if (comments.any { it.start > braceStart && it.start < close }) return null
         val inside = source.substring(braceStart + 1, close)
         if ('\n' in inside) return null // braces never span lines
         val percent = inside.indexOf('%')
@@ -124,10 +128,12 @@ internal object StepTokenizer {
 
     private data class NoteParse(val note: String, val span: Span, val end: Int)
 
-    private fun parseNote(source: String, parenStart: Int, limit: Int): NoteParse? {
+    private fun parseNote(source: String, parenStart: Int, limit: Int, comments: List<Span>): NoteParse? {
         if (parenStart >= limit || source[parenStart] != '(') return null
         val close = source.indexOf(')', parenStart + 1)
         if (close == -1 || close >= limit) return null
+        // Same left-to-right comment rule as parseBraces.
+        if (comments.any { it.start > parenStart && it.start < close }) return null
         val text = source.substring(parenStart + 1, close)
         if ('\n' in text) return null
         return NoteParse(text, Span(parenStart, close + 1), close + 1)
@@ -135,13 +141,15 @@ internal object StepTokenizer {
 
     // ---- token parsers ---------------------------------------------------------
 
-    private fun parseIngredient(source: String, at: Int, limit: Int): IngredientToken? {
+    private fun parseIngredient(source: String, at: Int, limit: Int, comments: List<Span>): IngredientToken? {
         val name = parseName(source, at + 1, limit, multiWord = true) ?: return null
-        val braces = parseBraces(source, name.next, limit)
+        val braces = parseBraces(source, name.next, limit, comments)
         var end = braces?.end ?: name.nameSpan.end
         var note: NoteParse? = null
         if (braces != null) {
-            note = parseNote(source, braces.end, limit)
+            // Notes require braces: parseNote runs only after a successful braces
+            // group, so "@salt(crushed)" keeps "(crushed)" as plain text.
+            note = parseNote(source, braces.end, limit, comments)
             if (note != null) end = note.end
         }
         return IngredientToken(
@@ -154,9 +162,9 @@ internal object StepTokenizer {
         )
     }
 
-    private fun parseCookware(source: String, at: Int, limit: Int): CookwareToken? {
+    private fun parseCookware(source: String, at: Int, limit: Int, comments: List<Span>): CookwareToken? {
         val name = parseName(source, at + 1, limit, multiWord = true) ?: return null
-        val braces = parseBraces(source, name.next, limit)
+        val braces = parseBraces(source, name.next, limit, comments)
         val end = braces?.end ?: name.nameSpan.end
         return CookwareToken(
             span = Span(at, end),
@@ -166,12 +174,13 @@ internal object StepTokenizer {
         )
     }
 
-    private fun parseTimer(source: String, at: Int, limit: Int): TimerToken? {
+    private fun parseTimer(source: String, at: Int, limit: Int, comments: List<Span>): TimerToken? {
         val name = parseName(source, at + 1, limit, multiWord = false)
-        val braces = parseBraces(source, name?.next ?: (at + 1), limit)
+        val braces = parseBraces(source, name?.next ?: (at + 1), limit, comments)
         if (name == null && braces == null) return null // "~ {5}" and "~ 5" stay text
         if (braces == null) {
-            // bare named timer: "~rest"
+            // Documented fallback leak: "~rest{never-closed" still yields the bare
+            // named timer "rest" — the "{never-closed" tail stays in the prose text.
             return TimerToken(Span(at, name!!.nameSpan.end), name.nameSpan.textIn(source), name.nameSpan, null)
         }
         return TimerToken(

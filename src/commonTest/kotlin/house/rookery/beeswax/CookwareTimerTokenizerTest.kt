@@ -127,4 +127,13 @@ class CookwareTimerTokenizerTest {
         assertEquals("~rest", timer.span.textIn(src))
         assertEquals("{ a while", (items.last() as TextRun).text)
     }
+
+    @Test
+    fun commentStartingInsideTimerBracesInvalidatesTheGroup() {
+        val src = "wait ~{5 -- x%minutes}\n"
+        val items = tokenize(src)
+        assertEquals(0, items.filterIsInstance<TimerToken>().size)
+        assertEquals("wait ~{5 ", (items[0] as TextRun).text)
+        assertEquals("\n", (items[1] as TextRun).text)
+    }
 }
