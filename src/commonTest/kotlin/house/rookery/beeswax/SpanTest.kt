@@ -41,4 +41,26 @@ class SpanTest {
         // bytes before index 18: adds "Brûlée" which has two more 2-byte chars (û, é) → 13 + 8 = 21 bytes
         assertEquals(Span(13, 21), span.toUtf8ByteSpan(source))
     }
+
+    @Test
+    fun utf8ByteOffsetsMatchRealEncodingOnEveryPrefix() {
+        val s = "1û2🍅3 Crème"
+        for (i in 0..s.length) {
+            val splitsASurrogatePair = i > 0 && s[i - 1].isHighSurrogate() && i < s.length && s[i].isLowSurrogate()
+            if (splitsASurrogatePair) continue
+            assertEquals(s.substring(0, i).encodeToByteArray().size, s.utf8ByteOffsetOf(i))
+        }
+    }
+
+    @Test
+    fun loneSurrogateIsRejected() {
+        assertFailsWith<IllegalArgumentException> { "a\uD800b".utf8ByteOffsetOf(3) }
+        assertFailsWith<IllegalArgumentException> { "a\uDC00b".utf8ByteOffsetOf(2) }
+    }
+
+    @Test
+    fun outOfRangeOffsetIsRejected() {
+        assertFailsWith<IllegalArgumentException> { "abc".utf8ByteOffsetOf(4) }
+        assertFailsWith<IllegalArgumentException> { "abc".utf8ByteOffsetOf(-1) }
+    }
 }

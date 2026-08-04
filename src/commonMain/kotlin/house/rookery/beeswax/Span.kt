@@ -15,18 +15,29 @@ data class Span(val start: Int, val end: Int) {
     fun textIn(source: String): String = source.substring(start, end)
 }
 
-/** Convert a UTF-16 code-unit offset into the equivalent UTF-8 byte offset. */
-fun String.utf8ByteOffsetOf(charOffset: Int): Int {
-    require(charOffset in 0..length) { "offset $charOffset out of range 0..$length" }
+/**
+ * Convert a UTF-16 code-unit offset into the equivalent UTF-8 byte offset.
+ *
+ * Produces exact byte offsets for well-formed UTF-16 — which any String decoded
+ * from valid UTF-8 always is. Malformed input (an unpaired surrogate) is rejected
+ * rather than guessed at, since there is no portable "correct" byte count for it:
+ * platforms differ on how they'd encode a lone surrogate.
+ *
+ * This walks the string from the start on every call, so it is O(n) in [utf16Offset];
+ * batch conversion can be added later if profiling shows it's needed.
+ */
+fun String.utf8ByteOffsetOf(utf16Offset: Int): Int {
+    require(utf16Offset in 0..length) { "offset $utf16Offset out of range 0..$length" }
     var bytes = 0
     var i = 0
-    while (i < charOffset) {
+    while (i < utf16Offset) {
         val c = this[i]
         when {
             c.code < 0x80 -> { bytes += 1; i += 1 }
             c.code < 0x800 -> { bytes += 2; i += 1 }
             c.isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate() -> { bytes += 4; i += 2 }
-            else -> { bytes += 3; i += 1 }
+            !c.isSurrogate() -> { bytes += 3; i += 1 }
+            else -> throw IllegalArgumentException("malformed UTF-16: unpaired surrogate at index $i")
         }
     }
     return bytes
