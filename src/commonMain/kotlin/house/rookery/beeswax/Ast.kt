@@ -1,0 +1,111 @@
+package house.rookery.beeswax
+
+enum class MetadataOrigin { FRONT_MATTER, INLINE }
+
+/** One `key: value` pair, from YAML front matter or a `>> key: value` line. */
+data class MetadataEntry(
+    val key: String,
+    val value: String,
+    /** The whole line (front matter) or whole `>>` line. */
+    val span: Span,
+    /** Exactly the (trimmed) value text. */
+    val valueSpan: Span,
+    val origin: MetadataOrigin,
+)
+
+/** The `{quantity%unit}` group of a token. [span] covers the braces inclusively. */
+data class Amount(
+    val span: Span,
+    /** Trimmed text before `%` (or the whole braces content when no `%`). "" for `{}`. */
+    val quantityText: String,
+    /** Trimmed text after `%`, or null when the braces contain no `%`. */
+    val unit: String?,
+) {
+    /** Numeric value when the quantity is a plain number or simple fraction, else null. */
+    val numericQuantity: Double? = parseNumeric(quantityText)
+
+    companion object {
+        private val FRACTION = Regex("""^(\d+)\s*/\s*(\d+)$""")
+
+        fun parseNumeric(text: String): Double? {
+            val t = text.trim()
+            if (t.isEmpty()) return null
+            t.toDoubleOrNull()?.let { return it }
+            val m = FRACTION.find(t) ?: return null
+            val (num, den) = m.destructured
+            // canonical suite: "01/2" is textual, not 0.5
+            if (num.length > 1 && num.startsWith("0")) return null
+            if (den.toDouble() == 0.0) return null
+            return num.toDouble() / den.toDouble()
+        }
+    }
+}
+
+sealed interface InlineItem {
+    /** Exact extent of this item in the source, from first to last character. */
+    val span: Span
+}
+
+data class TextRun(override val span: Span, val text: String) : InlineItem
+
+data class IngredientToken(
+    /** From `@` through the last consumed character (name, braces, or note). */
+    override val span: Span,
+    val name: String,
+    val nameSpan: Span,
+    /** null when the ingredient has no braces (single-word form like `@salt`). */
+    val amount: Amount?,
+    /** `(…)` note content, ingredients only. */
+    val note: String?,
+    /** The whole `(…)` including parentheses. */
+    val noteSpan: Span?,
+) : InlineItem
+
+data class CookwareToken(
+    override val span: Span,
+    val name: String,
+    val nameSpan: Span,
+    val amount: Amount?,
+) : InlineItem
+
+data class TimerToken(
+    override val span: Span,
+    /** null for anonymous timers like `~{30%minutes}`. */
+    val name: String?,
+    val nameSpan: Span?,
+    /** null for bare named timers like `~rest`. */
+    val amount: Amount?,
+) : InlineItem
+
+sealed interface Block {
+    val span: Span
+}
+
+/** One blank-line-separated paragraph of instruction prose (may span multiple lines). */
+data class Step(override val span: Span, val items: List<InlineItem>) : Block
+
+/** One `>`-prefixed note paragraph (consecutive `>` lines merged). */
+data class Note(override val span: Span, val text: String) : Block
+
+data class Section(
+    /** null for the implicit unnamed section before the first `== header ==`. */
+    val name: String?,
+    /** The whole header line, null for the implicit section. */
+    val headerSpan: Span?,
+    val blocks: List<Block>,
+)
+
+data class Recipe(
+    /** The exact source text this recipe was parsed from. All spans index into it. */
+    val source: String,
+    val metadata: List<MetadataEntry>,
+    val sections: List<Section>,
+) {
+    val steps: List<Step> get() = sections.flatMap { it.blocks.filterIsInstance<Step>() }
+    val ingredients: List<IngredientToken> get() = steps.flatMap { it.items.filterIsInstance<IngredientToken>() }
+    val cookware: List<CookwareToken> get() = steps.flatMap { it.items.filterIsInstance<CookwareToken>() }
+    val timers: List<TimerToken> get() = steps.flatMap { it.items.filterIsInstance<TimerToken>() }
+
+    /** Flat key→value view; later entries (inline `>>`) shadow earlier ones. */
+    fun metadataMap(): Map<String, String> = metadata.associate { it.key to it.value }
+}
