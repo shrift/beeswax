@@ -21,6 +21,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation("org.yaml:snakeyaml:2.4")
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
         }
         // jvmTest dependencies are added by the canonical-suite and oracle tasks.
     }
