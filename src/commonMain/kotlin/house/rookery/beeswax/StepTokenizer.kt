@@ -1,0 +1,184 @@
+package house.rookery.beeswax
+
+/**
+ * Scans one step paragraph for inline tokens. Operates on the ORIGINAL source —
+ * nothing is ever copied or normalized; comments are skipped via their spans.
+ */
+internal object StepTokenizer {
+
+    fun tokenize(source: String, range: Span, commentSpans: List<Span>): List<InlineItem> {
+        // Clip comments to the range so partially-overlapping block comments still skip cleanly.
+        val comments = commentSpans.mapNotNull { c ->
+            if (c.end <= range.start || c.start >= range.end) null
+            else Span(maxOf(c.start, range.start), minOf(c.end, range.end))
+        }
+        val items = mutableListOf<InlineItem>()
+        var textStart = range.start
+        var i = range.start
+
+        fun flushText(upTo: Int) {
+            if (upTo > textStart) {
+                items += TextRun(Span(textStart, upTo), source.substring(textStart, upTo))
+            }
+        }
+
+        while (i < range.end) {
+            val comment = comments.firstOrNull { it.start == i }
+            if (comment != null) {
+                flushText(i)
+                i = comment.end
+                textStart = i
+                continue
+            }
+            val c = source[i]
+            if (c == '@' || c == '#' || c == '~') {
+                val token: InlineItem? = when (c) {
+                    '@' -> parseIngredient(source, i, range.end)
+                    '#' -> parseCookware(source, i, range.end)
+                    else -> parseTimer(source, i, range.end)
+                }
+                if (token != null) {
+                    flushText(i)
+                    items += token
+                    i = token.span.end
+                    textStart = i
+                    continue
+                }
+            }
+            i++
+        }
+        flushText(range.end)
+        return items
+    }
+
+    // ---- name scanning -------------------------------------------------------
+
+    /**
+     * A name character is anything except whitespace, the structural set, and
+     * Unicode punctuation — so `.,;:!?-` terminate a single-word name while
+     * accented letters, digits, and emoji are all valid name characters.
+     */
+    private fun isNameChar(c: Char): Boolean {
+        if (c.isWhitespace()) return false
+        if (c in "@#~{}()[]%") return false
+        if (c.isLetterOrDigit()) return true
+        return when (c.category) {
+            CharCategory.DASH_PUNCTUATION,
+            CharCategory.START_PUNCTUATION,
+            CharCategory.END_PUNCTUATION,
+            CharCategory.CONNECTOR_PUNCTUATION,
+            CharCategory.OTHER_PUNCTUATION,
+            CharCategory.INITIAL_QUOTE_PUNCTUATION,
+            CharCategory.FINAL_QUOTE_PUNCTUATION -> false
+            else -> true // surrogates, marks, misc symbols (emoji)
+        }
+    }
+
+    private data class NameParse(val nameSpan: Span, val next: Int)
+
+    /**
+     * Multi-word rule: scan over name chars AND spaces; if that lands on '{',
+     * the name is everything up to it, right-trimmed. Otherwise (or for timers,
+     * which never allow multi-word names) take the maximal name-char run.
+     * Returns null when no valid name starts here (e.g. "@ 5").
+     */
+    private fun parseName(source: String, nameStart: Int, limit: Int, multiWord: Boolean): NameParse? {
+        // A name must BEGIN with a name character: "@ home {later}" is text, not a token.
+        if (nameStart >= limit || !isNameChar(source[nameStart])) return null
+        if (multiWord) {
+            var j = nameStart
+            while (j < limit && (isNameChar(source[j]) || source[j] == ' ')) j++
+            if (j < limit && source[j] == '{') {
+                var end = j
+                while (end > nameStart && source[end - 1] == ' ') end--
+                if (end > nameStart) return NameParse(Span(nameStart, end), j)
+            }
+        }
+        var j = nameStart
+        while (j < limit && isNameChar(source[j])) j++
+        return if (j > nameStart) NameParse(Span(nameStart, j), j) else null
+    }
+
+    // ---- braces and notes ----------------------------------------------------
+
+    private data class BraceParse(val amount: Amount, val end: Int)
+
+    private fun parseBraces(source: String, braceStart: Int, limit: Int): BraceParse? {
+        if (braceStart >= limit || source[braceStart] != '{') return null
+        val close = source.indexOf('}', braceStart + 1)
+        if (close == -1 || close >= limit) return null
+        val inside = source.substring(braceStart + 1, close)
+        if ('\n' in inside) return null // braces never span lines
+        val percent = inside.indexOf('%')
+        val quantityText: String
+        val unit: String?
+        if (percent >= 0) {
+            quantityText = inside.substring(0, percent).trim()
+            unit = inside.substring(percent + 1).trim()
+        } else {
+            quantityText = inside.trim()
+            unit = null
+        }
+        return BraceParse(Amount(Span(braceStart, close + 1), quantityText, unit), close + 1)
+    }
+
+    private data class NoteParse(val note: String, val span: Span, val end: Int)
+
+    private fun parseNote(source: String, parenStart: Int, limit: Int): NoteParse? {
+        if (parenStart >= limit || source[parenStart] != '(') return null
+        val close = source.indexOf(')', parenStart + 1)
+        if (close == -1 || close >= limit) return null
+        val text = source.substring(parenStart + 1, close)
+        if ('\n' in text) return null
+        return NoteParse(text, Span(parenStart, close + 1), close + 1)
+    }
+
+    // ---- token parsers ---------------------------------------------------------
+
+    private fun parseIngredient(source: String, at: Int, limit: Int): IngredientToken? {
+        val name = parseName(source, at + 1, limit, multiWord = true) ?: return null
+        val braces = parseBraces(source, name.next, limit)
+        var end = braces?.end ?: name.nameSpan.end
+        var note: NoteParse? = null
+        if (braces != null) {
+            note = parseNote(source, braces.end, limit)
+            if (note != null) end = note.end
+        }
+        return IngredientToken(
+            span = Span(at, end),
+            name = name.nameSpan.textIn(source),
+            nameSpan = name.nameSpan,
+            amount = braces?.amount,
+            note = note?.note,
+            noteSpan = note?.span,
+        )
+    }
+
+    private fun parseCookware(source: String, at: Int, limit: Int): CookwareToken? {
+        val name = parseName(source, at + 1, limit, multiWord = true) ?: return null
+        val braces = parseBraces(source, name.next, limit)
+        val end = braces?.end ?: name.nameSpan.end
+        return CookwareToken(
+            span = Span(at, end),
+            name = name.nameSpan.textIn(source),
+            nameSpan = name.nameSpan,
+            amount = braces?.amount,
+        )
+    }
+
+    private fun parseTimer(source: String, at: Int, limit: Int): TimerToken? {
+        val name = parseName(source, at + 1, limit, multiWord = false)
+        val braces = parseBraces(source, name?.next ?: (at + 1), limit)
+        if (name == null && braces == null) return null // "~ {5}" and "~ 5" stay text
+        if (braces == null) {
+            // bare named timer: "~rest"
+            return TimerToken(Span(at, name!!.nameSpan.end), name.nameSpan.textIn(source), name.nameSpan, null)
+        }
+        return TimerToken(
+            span = Span(at, braces.end),
+            name = name?.nameSpan?.textIn(source),
+            nameSpan = name?.nameSpan,
+            amount = braces.amount,
+        )
+    }
+}
