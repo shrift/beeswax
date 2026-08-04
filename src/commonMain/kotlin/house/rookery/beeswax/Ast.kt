@@ -25,16 +25,25 @@ data class Amount(
     val numericQuantity: Double? = parseNumeric(quantityText)
 
     companion object {
+        private val DECIMAL = Regex("""^\d+(?:\.\d+)?$""")
         private val FRACTION = Regex("""^(\d+)\s*/\s*(\d+)$""")
 
+        /**
+         * Numeric grammar for recipe quantities — deliberately narrower than
+         * String.toDouble(): plain non-negative decimals ("2", "0.5", "240")
+         * and simple fractions ("1/2", "1 / 2"). Exponents, hex floats, type
+         * suffixes, signs, "Infinity", and "NaN" are prose, not quantities.
+         * A leading zero on either side of a fraction ("01/2", "1/02") makes
+         * it textual — canonical testFractionsLike pins the numerator case;
+         * the denominator rule is our symmetric extension.
+         */
         fun parseNumeric(text: String): Double? {
             val t = text.trim()
-            if (t.isEmpty()) return null
-            t.toDoubleOrNull()?.let { return it }
+            if (DECIMAL.matches(t)) return t.toDouble()
             val m = FRACTION.find(t) ?: return null
             val (num, den) = m.destructured
-            // canonical suite: "01/2" is textual, not 0.5
             if (num.length > 1 && num.startsWith("0")) return null
+            if (den.length > 1 && den.startsWith("0")) return null
             if (den.toDouble() == 0.0) return null
             return num.toDouble() / den.toDouble()
         }
