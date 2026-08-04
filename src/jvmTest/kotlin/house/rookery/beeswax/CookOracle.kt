@@ -10,9 +10,13 @@ import java.io.File
 
 /**
  * Shared cook-CLI comparison harness. Strict on: ingredient/cookware/timer names
- * and occurrence order, which occurrences carry amounts, metadata map. Quantity+unit
- * compared only when unit strings match verbatim — the CLI unit-converts ingredients
- * (cups→c, 16 oz→1 lb) with no off switch; timer units are left untouched.
+ * and occurrence order, which occurrences carry amounts, metadata map. Ingredient
+ * quantity+unit is compared once units are equal under [normalizeUnit] — a small
+ * spelling/pluralization alias table (cup→c, teaspoon→tsp, …) — since most of the
+ * CLI's "unit conversions" are pure re-spellings with identical magnitude. Genuine
+ * magnitude conversions (cups→tbsp, 16 oz→1 lb) still leave the aliased units
+ * unequal and stay skipped. Timer units are left untouched by the CLI and are
+ * always compared verbatim — [normalizeUnit] is intentionally NOT applied there.
  * Numeric quantities compare with an epsilon (abs diff < 1e-9), NEVER Double `==` —
  * our fraction math and the CLI's can round in different IEEE orders.
  */
@@ -58,7 +62,7 @@ internal object CookOracle {
                     val (mine, theirs) = pair
                     if ((mine.quantity == null) != (theirs.quantity == null)) {
                         problems += "$rel: ingredient #$i '${mine.name}' amount presence differs (ours=${mine.quantity}, cli=${theirs.quantity})"
-                    } else if (mine.quantity != null && mine.unit == theirs.unit) {
+                    } else if (mine.quantity != null && normalizeUnit(mine.unit) == normalizeUnit(theirs.unit)) {
                         compared++
                         if (quantitiesDiffer(mine.quantity, theirs.quantity ?: "")) {
                             problems += "$rel: ingredient #$i '${mine.name}' quantity differs (ours=${mine.quantity} ${mine.unit}, cli=${theirs.quantity} ${theirs.unit})"
@@ -96,6 +100,27 @@ internal object CookOracle {
         return if (da != null && db != null) kotlin.math.abs(da - db) >= 1e-9 else a != b
     }
 
+    /**
+     * Spelling/pluralization aliases only — NOT genuine magnitude conversions.
+     * Used solely at the ingredient strict-compare gate; timers compare units
+     * verbatim and must never route through this table.
+     */
+    private val UNIT_ALIASES: Map<String, String> = mapOf(
+        "cup" to "c", "cups" to "c",
+        "teaspoon" to "tsp", "teaspoons" to "tsp",
+        "tablespoon" to "tbsp", "tablespoons" to "tbsp",
+        "ounce" to "oz", "ounces" to "oz",
+        "pound" to "lb", "pounds" to "lb",
+        "milliliter" to "ml", "milliliters" to "ml", "ml" to "ml",
+        "gram" to "g", "grams" to "g",
+        "kilogram" to "kg", "kilograms" to "kg",
+        "liter" to "l", "liters" to "l",
+        "minute" to "min", "minutes" to "min",
+    )
+
+    private fun normalizeUnit(u: String?): String? =
+        u?.lowercase()?.let { UNIT_ALIASES[it] ?: it }
+
     // ---- our side --------------------------------------------------------------
 
     private fun ourView(recipe: Recipe): View = View(
@@ -107,15 +132,34 @@ internal object CookOracle {
 
     private fun occurrenceOf(name: String, amount: Amount?): Occurrence {
         if (amount == null || amount.quantityText.isEmpty()) return Occurrence(name, null, null)
-        val q = amount.numericQuantity?.let { formatNumber(it) } ?: amount.quantityText
+        val numeric = amount.numericQuantity ?: parseMixedFraction(amount.quantityText)
+        val q = numeric?.let { formatNumber(it) } ?: amount.quantityText
         return Occurrence(name, q, amount.unit?.ifEmpty { null })
+    }
+
+    private val MIXED_FRACTION = Regex("""^(\d+)\s+(\d+)\s*/\s*(\d+)$""")
+
+    /**
+     * Oracle-only numeric fallback for mixed-number fractions ("1 1/2"). Amount.numericQuantity
+     * deliberately leaves these textual in v0.1 (AmountTest: "mixed numbers stay textual") — that
+     * AST behavior is unaffected and untouched. But once the unit-alias table (above) lets an
+     * ingredient like "1 1/2 cups" line up against the CLI's "1.5 c", the epsilon comparison needs
+     * a magnitude on our side too, or every mixed-number quantity fails as a spurious text mismatch
+     * against the CLI's decimal rendering. Representational-only: never feeds back into the AST.
+     */
+    private fun parseMixedFraction(text: String): Double? {
+        val m = MIXED_FRACTION.find(text.trim()) ?: return null
+        val (whole, num, den) = m.destructured
+        val denominator = den.toDouble()
+        if (denominator == 0.0) return null
+        return whole.toDouble() + num.toDouble() / denominator
     }
 
     // ---- CLI side ----------------------------------------------------------------
 
     private fun runCook(cook: String, file: File): JsonElement {
         val proc = ProcessBuilder(cook, "recipe", "read", "-f", "json", file.absolutePath)
-            .redirectErrorStream(false)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
         val out = proc.inputStream.bufferedReader().readText()
         val exit = proc.waitFor()
