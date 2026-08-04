@@ -96,4 +96,35 @@ class CookwareTimerTokenizerTest {
         assertEquals("big", timer.name)
         assertNull(timer.amount)
     }
+
+    @Test
+    fun cookwareNeverCapturesANote() {
+        // CookwareToken has no note field by canonical design: "(hot) now" is not absorbed
+        val src = "grab a #pan(hot) now"
+        val items = tokenize(src)
+        val cookware = items.filterIsInstance<CookwareToken>().single()
+        assertEquals("pan", cookware.name)
+        assertEquals("#pan", cookware.span.textIn(src))
+        assertEquals("(hot) now", (items.last() as TextRun).text)
+    }
+
+    @Test
+    fun cookwareBracesSplitOnPercentLikeAllTokens() {
+        val src = "#pan{2%units}"
+        val cookware = tokenize(src).filterIsInstance<CookwareToken>().single()
+        assertEquals("pan", cookware.name)
+        assertEquals("2", cookware.amount?.quantityText)
+        assertEquals("units", cookware.amount?.unit)
+    }
+
+    @Test
+    fun unclosedTimerBraceFallsBackToBareNamedTimer() {
+        val src = "Let it ~rest{ a while"
+        val items = tokenize(src)
+        val timer = items.filterIsInstance<TimerToken>().single()
+        assertEquals("rest", timer.name)
+        assertNull(timer.amount)
+        assertEquals("~rest", timer.span.textIn(src))
+        assertEquals("{ a while", (items.last() as TextRun).text)
+    }
 }
