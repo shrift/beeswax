@@ -1,0 +1,99 @@
+package house.rookery.beeswax
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class CookwareTimerTokenizerTest {
+
+    private fun tokenize(src: String): List<InlineItem> =
+        StepTokenizer.tokenize(src, Span(0, src.length), Comments.scan(src, 0, src.length))
+
+    @Test
+    fun multiWordCookwareWithEmptyBraces() {
+        // from Bagels.cook
+        val src = "Pulse the mix in a #food processor{} fitted with a metal blade."
+        val cookware = tokenize(src).filterIsInstance<CookwareToken>().single()
+        assertEquals("food processor", cookware.name)
+        assertEquals("#food processor{}", cookware.span.textIn(src))
+        assertEquals("", cookware.amount?.quantityText)
+    }
+
+    @Test
+    fun singleWordCookwareWithoutBraces() {
+        // canonical testEquipmentOneWord
+        val src = "Fill a #pot with water"
+        val cookware = tokenize(src).filterIsInstance<CookwareToken>().single()
+        assertEquals("pot", cookware.name)
+        assertNull(cookware.amount)
+    }
+
+    @Test
+    fun cookwareFollowedByPunctuation() {
+        // from Bagels.cook
+        val src = "In a 10-inch #skillet{}, whisk it"
+        val items = tokenize(src)
+        val cookware = items.filterIsInstance<CookwareToken>().single()
+        assertEquals("skillet", cookware.name)
+        assertEquals(", whisk it", (items.last() as TextRun).text)
+    }
+
+    @Test
+    fun cookwareQuantity() {
+        // canonical testEquipmentQuantity
+        val src = "#frying pan{2}"
+        val cookware = tokenize(src).filterIsInstance<CookwareToken>().single()
+        assertEquals("frying pan", cookware.name)
+        assertEquals("2", cookware.amount?.quantityText)
+        assertEquals(2.0, cookware.amount?.numericQuantity)
+    }
+
+    @Test
+    fun anonymousTimer() {
+        // from Bagels.cook
+        val src = "cover and refrigerate ~{24%hours} to 36 hours"
+        val timer = tokenize(src).filterIsInstance<TimerToken>().single()
+        assertNull(timer.name)
+        assertEquals("24", timer.amount?.quantityText)
+        assertEquals("hours", timer.amount?.unit)
+        assertEquals("~{24%hours}", timer.span.textIn(src))
+    }
+
+    @Test
+    fun namedTimerWithAmount() {
+        // canonical testTimerWithName
+        val src = "Fry for ~potato{42%minutes}"
+        val timer = tokenize(src).filterIsInstance<TimerToken>().single()
+        assertEquals("potato", timer.name)
+        assertEquals("42", timer.amount?.quantityText)
+        assertEquals("minutes", timer.amount?.unit)
+    }
+
+    @Test
+    fun bareNamedTimer() {
+        // canonical testSingleWordTimer
+        val src = "Let it ~rest after plating"
+        val items = tokenize(src)
+        val timer = items.filterIsInstance<TimerToken>().single()
+        assertEquals("rest", timer.name)
+        assertNull(timer.amount)
+        assertEquals(" after plating", (items.last() as TextRun).text)
+    }
+
+    @Test
+    fun invalidTimersStayText() {
+        // canonical testInvalidMultiWordTimer + testInvalidSingleWordTimer
+        assertEquals("It is ~ {5}", (tokenize("It is ~ {5}").single() as TextRun).text)
+        assertEquals("It is ~ 5", (tokenize("It is ~ 5").single() as TextRun).text)
+    }
+
+    @Test
+    fun timersNeverTakeMultiWordNames() {
+        // "~big rest{5%minutes}": timer name stops at the space; "big" alone, rest is text
+        val src = "~big rest{5%minutes}"
+        val items = tokenize(src)
+        val timer = items.filterIsInstance<TimerToken>().single()
+        assertEquals("big", timer.name)
+        assertNull(timer.amount)
+    }
+}
