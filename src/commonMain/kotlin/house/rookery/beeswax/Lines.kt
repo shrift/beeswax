@@ -30,7 +30,7 @@ internal object Lines {
                 if (cs.end > start) {
                     val a = maxOf(cs.start, start) - start
                     val b = minOf(cs.end, end) - start
-                    for (k in a until b) sb.setCharAt(k, ' ')
+                    for (k in a until b) sb[k] = ' '
                 }
                 idx++
             }

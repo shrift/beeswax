@@ -36,7 +36,8 @@ preserved as plain text, matching the canonical Cooklang test suite.
 ## Testing
 
 - Unit tests per grammar production (`src/commonTest`)
-- The canonical [cooklang/spec](https://github.com/cooklang/spec) test suite, vendored
+- The canonical [cooklang/spec](https://github.com/cooklang/spec) test suite, vendored,
+  run on every target
 - A curated 14-recipe real-world fixture set (multi-occurrence ingredients,
   unicode, ranges, text quantities, sections, notes)
   (the fixtures are the maintainer's own recipes, shared freely — see LICENSE)
@@ -46,12 +47,13 @@ preserved as plain text, matching the canonical Cooklang test suite.
   `./gradlew jvmTest --rerun --tests "house.rookery.beeswax.FullCorpusSweepTest" "-Pbeeswax.corpusDir=/path/to/recipes"`
   — skips cleanly when the property is unset, so CI needs no private recipes
 
-Run everything: `./gradlew build`
+Run everything: `./gradlew build` (the Wasm browser tests need a Chrome or
+Chromium; point `CHROME_BIN` at it if Gradle cannot find one)
 
 ## Status
 
-Pre-release. JVM target only for now (the code is pure `commonMain`; other
-targets are a build-file flip). Consume via Gradle composite build
+Pre-release. JVM and Wasm (`wasmJs`) targets, from the same pure `commonMain`
+code. Consume via Gradle composite build
 (`includeBuild`); Maven publishing comes later.
 
 License: Apache-2.0.

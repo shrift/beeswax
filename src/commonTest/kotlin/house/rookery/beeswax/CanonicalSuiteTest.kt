@@ -1,6 +1,5 @@
 package house.rookery.beeswax
 
-import org.yaml.snakeyaml.Yaml
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -8,12 +7,8 @@ class CanonicalSuiteTest {
 
     @Test
     fun canonicalSuitePasses() {
-        val yamlText = javaClass.getResourceAsStream("/canonical/canonical.yaml")!!
-            .reader().readText()
-        @Suppress("UNCHECKED_CAST")
-        val root = Yaml().load<Map<String, Any?>>(yamlText)
-        @Suppress("UNCHECKED_CAST")
-        val tests = root["tests"] as Map<String, Map<String, Any?>>
+        // Generated from src/commonTest/resources/canonical/canonical.yaml (see build.gradle.kts).
+        val tests = canonicalCases()
 
         val failures = mutableListOf<String>()
         for ((name, tc) in tests) {
