@@ -215,7 +215,54 @@ internal object StepTokenizer {
 
     // ---- token parsers ---------------------------------------------------------
 
-    private fun parseIngredient(source: String, at: Int, limit: Int, comments: List<Span>): IngredientToken? {
+    private data class TargetParse(val target: IntermediateTarget, val span: Span)
+
+    /**
+     * The `(…)` of an intermediate reference, starting at [parenStart]: an optional `=`
+     * (a section, not a step), an optional `~` (counted back from here, not from the top),
+     * then a whole number of at least 1. Nothing else may be inside, spaces included.
+     */
+    private fun parseTarget(source: String, parenStart: Int, limit: Int, comments: List<Span>): TargetParse? {
+        if (parenStart >= limit || source[parenStart] != '(') return null
+        var j = parenStart + 1
+        val section = j < limit && source[j] == '='
+        if (section) j++
+        val relative = j < limit && source[j] == '~'
+        if (relative) j++
+        val digitsStart = j
+        while (j < limit && source[j] in '0'..'9') j++
+        if (j == digitsStart || j >= limit || source[j] != ')') return null
+        if (comments.any { it.start > parenStart && it.start <= j }) return null
+        // Longer than any recipe has steps; also keeps toInt from overflowing.
+        if (j - digitsStart > 6) return null
+        val number = source.substring(digitsStart, j).toInt()
+        if (number < 1) return null
+        val kind = if (section) IntermediateTarget.Kind.SECTION else IntermediateTarget.Kind.STEP
+        return TargetParse(IntermediateTarget(kind, relative, number), Span(parenStart, j + 1))
+    }
+
+    /** `@&(target)name{}`: a reference to an earlier step's or section's result. See [IntermediateToken]. */
+    private fun parseIntermediate(source: String, at: Int, limit: Int, comments: List<Span>): IntermediateToken? {
+        val target = parseTarget(source, at + 2, limit, comments) ?: return null
+        val name = parseName(source, target.span.end, limit, multiWord = true, comments) ?: return null
+        val braces = parseBraces(source, name.next, limit, comments)
+        var end = braces?.end ?: name.nameSpan.end
+        val note = braces?.let { parseNote(source, it.end, limit, comments) }
+        if (note != null) end = note.end
+        return IntermediateToken(
+            span = Span(at, end),
+            name = name.nameSpan.textIn(source),
+            nameSpan = name.nameSpan,
+            target = target.target,
+            targetSpan = target.span,
+            amount = braces?.amount,
+            note = note?.note,
+            noteSpan = note?.span,
+        )
+    }
+
+    private fun parseIngredient(source: String, at: Int, limit: Int, comments: List<Span>): InlineItem? {
+        if (at + 1 < limit && source[at + 1] == '&') return parseIntermediate(source, at, limit, comments)
         val name = parseName(source, at + 1, limit, multiWord = true, comments) ?: return null
         val braces = parseBraces(source, name.next, limit, comments)
         var end = braces?.end ?: name.nameSpan.end

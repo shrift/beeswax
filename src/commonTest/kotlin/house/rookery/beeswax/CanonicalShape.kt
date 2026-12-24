@@ -33,6 +33,8 @@ internal object CanonicalShape {
                     "quantity" to quantityOf(item.amount, emptyDefault = "some"),
                     "units" to (item.amount?.unit ?: ""),
                 )
+                // Not part of the canonical suite (an extension); shaped here so `when` stays exhaustive.
+                is IntermediateToken -> out += mapOf("type" to "intermediate", "name" to item.name)
                 is CookwareToken -> out += mapOf(
                     "type" to "cookware",
                     "name" to item.name,

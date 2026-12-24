@@ -112,6 +112,42 @@ public data class IngredientToken(
     val noteSpan: Span?,
 ) : InlineItem
 
+/**
+ * Where an [IntermediateToken] points: a step of its own section or a whole section, by
+ * number (counted from 1) or by distance back from where the token stands.
+ */
+public data class IntermediateTarget(val kind: Kind, val relative: Boolean, val number: Int) {
+    public enum class Kind { STEP, SECTION }
+}
+
+/**
+ * A reference to something an earlier step or section prepared, such as `@&(~1)dough{}` or
+ * `@&(=~1)sauce mixture{}` (the "intermediate preparations" extension of cooklang-rs). It reads
+ * like an ingredient in the step, but it is not one: it is never in [Recipe.ingredients].
+ * [Recipe.resolve] finds what it points to.
+ */
+public data class IntermediateToken(
+    /** From `@` through the last consumed character (name, braces, or note). */
+    override val span: Span,
+    val name: String,
+    /** Always contained within [span]. */
+    val nameSpan: Span,
+    val target: IntermediateTarget,
+    /** The `(…)` that holds the target, parentheses included. */
+    val targetSpan: Span,
+    /** null when there are no braces (single-word form like `@&(~1)dough`). */
+    val amount: Amount?,
+    /** `(…)` note content after the braces. Non-null exactly when [noteSpan] is non-null. */
+    val note: String?,
+    val noteSpan: Span?,
+) : InlineItem
+
+/** What an [IntermediateToken] refers to, once found in the recipe. */
+public sealed interface IntermediateSource {
+    public data class OfStep(val step: Step) : IntermediateSource
+    public data class OfSection(val section: Section) : IntermediateSource
+}
+
 public data class CookwareToken(
     override val span: Span,
     val name: String,
@@ -160,6 +196,35 @@ public data class Recipe(
     val ingredients: List<IngredientToken> get() = steps.flatMap { it.items.filterIsInstance<IngredientToken>() }
     val cookware: List<CookwareToken> get() = steps.flatMap { it.items.filterIsInstance<CookwareToken>() }
     val timers: List<TimerToken> get() = steps.flatMap { it.items.filterIsInstance<TimerToken>() }
+    val intermediates: List<IntermediateToken> get() = steps.flatMap { it.items.filterIsInstance<IntermediateToken>() }
+
+    /**
+     * The step or section that [token] refers to, or null when it points at nothing it may:
+     * only earlier steps of the token's own section and earlier sections can be referred to.
+     * Steps are numbered within their section, and notes are not steps, so a relative count
+     * passes over them. Sections are numbered as they appear; the unnamed section before the
+     * first header counts only when it holds something.
+     */
+    public fun resolve(token: IntermediateToken): IntermediateSource? {
+        val counted = sections.filter { it.headerSpan != null || it.blocks.isNotEmpty() }
+        val sectionIndex = counted.indexOfFirst { section ->
+            section.blocks.any { it is Step && token in it.items }
+        }
+        if (sectionIndex < 0) return null
+        val target = token.target
+        return when (target.kind) {
+            IntermediateTarget.Kind.SECTION -> {
+                val index = if (target.relative) sectionIndex - target.number else target.number - 1
+                if (index in 0 until sectionIndex) IntermediateSource.OfSection(counted[index]) else null
+            }
+            IntermediateTarget.Kind.STEP -> {
+                val stepsHere = counted[sectionIndex].blocks.filterIsInstance<Step>()
+                val stepIndex = stepsHere.indexOfFirst { token in it.items }
+                val index = if (target.relative) stepIndex - target.number else target.number - 1
+                if (index in 0 until stepIndex) IntermediateSource.OfStep(stepsHere[index]) else null
+            }
+        }
+    }
 
     /** Flat key→value view; later entries (inline `>>`) shadow earlier ones. */
     public fun metadataMap(): Map<String, String> = metadata.associate { it.key to it.value }

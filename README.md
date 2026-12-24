@@ -33,6 +33,35 @@ file.writeBytes(newSource.encodeToByteArray())
 The parser is total: it never throws on any input — malformed tokens are
 preserved as plain text, matching the canonical Cooklang test suite.
 
+## Extensions
+
+One extension beyond the core spec is understood: **intermediate preparations**, as in
+[cooklang-rs](https://docs.rs/cooklang/latest/_extensions). A step can refer to what an
+earlier step or section made, and the reference reads like an ingredient without being one:
+
+```cooklang
+== Prep ==
+
+Whisk @broth{1/3%cup} and @soy sauce{2%tsp}.
+
+== Cook ==
+
+Fry the @onion{1}. Stir the @&(=~1)sauce mixture{} and pour it over the @&(~1)onion{}.
+```
+
+| Form | Refers to |
+|---|---|
+| `@&(~1)name{}` | the step 1 back in this section (notes are not counted) |
+| `@&(2)name{}` | step 2 of this section |
+| `@&(=2)name{}` | section 2 |
+| `@&(=~1)name{}` | the section 1 back |
+
+These come out as `IntermediateToken`, never as `IngredientToken`, so they are not in
+`recipe.ingredients`; `recipe.intermediates` lists them and `recipe.resolve(token)` returns the
+step or section referred to (null unless it is an earlier one). A target that is not one of
+the four forms leaves the text as plain text. The plain reference modifier without a target
+(`@&flour{300%g}`) and the other cooklang-rs modifiers are not supported.
+
 ## Testing
 
 - Unit tests per grammar production (`src/commonTest`)
